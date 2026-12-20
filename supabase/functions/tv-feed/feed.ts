@@ -3,7 +3,7 @@
 import { distanceKm, QUAKE_RULES, ZONES } from '../alerts-ingest/parse.ts'
 
 export interface AlertRead { id: string; kind: string; level: string | null; title: string | null; where_text: string | null; source: string; issued_at: string | null; lat: number | null; lon: number | null; stale: boolean; expires_at: string | null }
-export interface PriceRead { price_date: string; commodity: string; price_php: number; unit: string }
+export interface PriceRead { price_date: string; commodity: string; price_php: number; unit: string; specification?: string | null }
 export interface Port { alerts(): Promise<AlertRead[]>; prices(): Promise<PriceRead[]> }
 export interface Part { name: string; php: number; unit: string; delta: number }
 export interface Item { id: string; kind: 'quake' | 'hazard' | 'market' | 'health'; title?: string; sub: string; at?: string; until: string; parts?: Part[] }
@@ -26,7 +26,7 @@ export const MARKET_WINDOWS: [number, number][] = [[420, 540], [990, 1080]]
 const RICE = [/regular milled/i]
 const GALUNGGONG = [/galunggong/i]
 
-const clip = (s: string, n = TEXT_MAX) => { const t = s.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t }
+const clip = (s: string, n = TEXT_MAX) => { const t = s.replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t }
 const manilaMin = (ms: number) => Math.floor((((ms + MANILA) % (24 * H)) + 24 * H) % (24 * H) / 60_000)
 const iso = (ms: number) => new Date(ms).toISOString()
 const clock = (ms: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(ms))
@@ -68,7 +68,7 @@ export function market(rows: PriceRead[], now: number): Item[] {
   for (const [name, re] of [['Rice', RICE], ['Galunggong', GALUNGGONG]] as const) {
     const t = pick(dates[0], re)
     if (!t) continue
-    const e = pick(dates[1], re)
+    const e = rows.find((r) => r.price_date === dates[1] && r.commodity === t.commodity && (r.specification ?? '') === (t.specification ?? ''))
     parts.push({ name, php: Math.round(t.price_php), unit: t.unit, delta: e ? Math.round(t.price_php - e.price_php) : 0 })
   }
   if (!parts.length) return []
@@ -115,6 +115,6 @@ export function makeHandler(getSecret: () => string | undefined, port: Port, clo
     if (!same(req.headers.get('x-tv-secret') ?? '', secret)) return reply(401, { ok: false, error: 'unauthorized' })
     const now = clock_()
     if (!cache || now - cache.at >= 60_000 || now < cache.at) cache = { at: now, body: JSON.stringify(await buildFeed(port, now)) }
-    return new Response(cache.body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=60', ...CORS } })
+    return new Response(cache.body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, max-age=60', Vary: 'x-tv-secret', ...CORS } })
   }
 }

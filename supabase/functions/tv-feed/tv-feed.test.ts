@@ -48,6 +48,13 @@ describe('hazard', () => {
   it('drops a stale row', async () => { expect(await kinds([pg({ stale: true })])).not.toContain('hazard') })
 })
 
+describe('clip', () => {
+  it('strips tags and any lone < or >; entities stay literal', async () => {
+    const f = await buildFeed(port([alert({ where_text: '<b>x</b> &lt;b&gt; 3 < 4' })]), NOW)
+    expect(f.items[0].title).toBe('Earthquake M4.6 · x &lt;b&gt; 3 4')
+  })
+})
+
 describe('market', () => {
   const D1 = '2026-12-21', D0 = '2026-12-20'
   const rows = [price(D1, 'Regular Milled Rice', 52.4), price(D1, 'Galunggong', 240), price(D1, 'Imported Regular Milled Rice', 99), price(D0, 'Regular Milled Rice', 53.4), price(D0, 'Galunggong', 240)]
@@ -57,6 +64,13 @@ describe('market', () => {
     expect(m.parts).toEqual([{ name: 'Rice', php: 52, unit: 'kg', delta: -1 }, { name: 'Galunggong', php: 240, unit: 'kg', delta: 0 }])
     expect(m.sub).toBe('DA prices · Metro Manila · Dec 21')
     expect(m.until).toBe('2026-12-21T01:00:00.000Z') // 09:00 Manila
+  })
+  it('2 rice specs: delta matches the same specification', async () => {
+    const sp = (d: string, spec: string, p: number): PriceRead => ({ ...price(d, 'Regular Milled Rice', p), specification: spec })
+    const r2 = [sp(D1, 'Local', 50), sp(D1, 'Premium', 60), sp(D0, 'Premium', 58), sp(D0, 'Local', 49), price(D1, 'Galunggong', 240)]
+    const m = (await buildFeed(port([], r2), NOW)).items.find((i) => i.kind === 'market')!
+    expect(m.parts![0]).toEqual({ name: 'Rice', php: 50, unit: 'kg', delta: 1 })
+    expect(m.parts![1].delta).toBe(0)
   })
   it('1 day: delta 0', async () => {
     const m = (await buildFeed(port([], rows.filter((r) => r.price_date === D1)), NOW)).items.find((i) => i.kind === 'market')!
